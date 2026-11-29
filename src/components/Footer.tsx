@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, FormEvent, PointerEvent } from "react";
+import type { CSSProperties, FormEvent, MouseEvent, PointerEvent } from "react";
 import {
   Cpu,
   Facebook,
@@ -11,14 +11,17 @@ import {
   Waves,
   Youtube,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useTheme } from "next-themes";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import { Turnstile } from "@/components/Turnstile";
 import { sanitizeEmail } from "@/lib/sanitize";
 import { prefersReducedMotion } from "@/lib/motion";
-import { clubLogo, schoolLogo } from "@/components/ClubLogo";
+import { clubLogo, clubLogoAvif, schoolLogo, schoolLogoAvif } from "@/components/ClubLogo";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { scrollToTarget, scrollToTop } from "@/lib/scroll";
+import { prefetchRoute, prefetchData } from "@/lib/prefetch";
 import {
   VIHARA_ASSETS,
   type ViharaSkyControlsState,
@@ -90,6 +93,7 @@ const MENU_LINKS = [
 
 const EXPLORE_LINKS = [
   { label: "STEM Learning Hub", to: "/learning-hub" },
+  { label: "Verify Certificate", to: "/verify" },
   { label: "Join the Club", to: "/#join" },
   { label: "Privacy Policy", to: "/privacy-policy" },
   { label: "Terms of Service", to: "/terms-of-service" },
@@ -222,6 +226,8 @@ const EcoGrovePlate = ({ spinWheel }: { spinWheel: boolean }) => (
     <img
       src={VIHARA_ASSETS.plate}
       alt="Woodblock engraving of Dharmapala Vidyalaya heritage hall and trees"
+      width={1280}
+      height={720}
       loading="lazy"
       decoding="async"
       className="h-full w-full object-cover"
@@ -249,6 +255,7 @@ const EcoGrovePlate = ({ spinWheel }: { spinWheel: boolean }) => (
 );
 
 const Footer = () => {
+  const { pathname } = useLocation();
   const { theme, resolvedTheme } = useTheme();
   const isDark =
     resolvedTheme === "dark" ||
@@ -270,11 +277,7 @@ const Footer = () => {
   const revealTlRef = useRef<gsap.core.Timeline | null>(null);
 
   // Responsive breakpoint, reduced motion, hardware tier & scene controls
-  const [isDesktop, setIsDesktop] = useState(() =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(min-width: 1024px)").matches
-      : false,
-  );
+  const isDesktop = useMediaQuery("(min-width: 1024px)");
   const [reducedMotion, setReducedMotion] = useState(() => prefersReducedMotion());
   const [mountWebGL, setMountWebGL] = useState(
     () => typeof IntersectionObserver === "undefined",
@@ -341,22 +344,19 @@ const Footer = () => {
   const lastPointerXRef = useRef<number | null>(null);
   const lastPointerTsRef = useRef<number>(0);
 
-  // Track responsive lg breakpoint & OS reduced-motion preference
+  // Track OS reduced-motion preference
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return undefined;
 
-    const desktopMq = window.matchMedia("(min-width: 1024px)");
     const motionMq = window.matchMedia("(prefers-reduced-motion: reduce)");
-
-    const onDesktopChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
     const onMotionChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
 
-    desktopMq.addEventListener("change", onDesktopChange);
-    motionMq.addEventListener("change", onMotionChange);
-    return () => {
-      desktopMq.removeEventListener("change", onDesktopChange);
-      motionMq.removeEventListener("change", onMotionChange);
-    };
+    if (typeof motionMq.addEventListener === "function") {
+      motionMq.addEventListener("change", onMotionChange);
+      return () => motionMq.removeEventListener("change", onMotionChange);
+    }
+    motionMq.addListener(onMotionChange);
+    return () => motionMq.removeListener(onMotionChange);
   }, []);
 
   // Sync live theme, atmosphere preset & pause state into mutable 60fps refs
@@ -699,6 +699,32 @@ const Footer = () => {
     bridgeRef.current?.setPointer(null, null);
   }, []);
 
+  // Navigation prefetching + same-page smooth scrolling
+  const handleLinkPrefetch = useCallback((to: string) => {
+    if (to === "/#join") {
+      prefetchRoute("/");
+      return;
+    }
+    prefetchRoute(to);
+    if (to === "/projects") prefetchData("projects-featured");
+    else if (to === "/events") prefetchData("events");
+    else if (to === "/news") prefetchData("news-posts");
+    else if (to === "/blog") prefetchData("blog-posts");
+  }, []);
+
+  const handleLinkClick = useCallback(
+    (e: MouseEvent<HTMLAnchorElement>, to: string) => {
+      if (to === "/#join" && pathname === "/") {
+        e.preventDefault();
+        scrollToTarget("join");
+      } else if (to === "/" && pathname === "/") {
+        e.preventDefault();
+        scrollToTop();
+      }
+    },
+    [pathname],
+  );
+
   // ── Newsletter box state (single mount across all viewports) ─────────────
   const [nlEmail, setNlEmail] = useState("");
   const [nlToken, setNlToken] = useState<string | null>(null);
@@ -787,20 +813,43 @@ const Footer = () => {
       {/* ── MOBILE / TABLET (< lg): Stacked High-Legibility Editorial Header ── */}
       {!isDesktop && (
         <div className="bg-[var(--vihara-bg)] px-5 pb-4 pt-8 text-[var(--vihara-ink)] transition-colors duration-700">
-          <Link to="/" className="inline-flex items-center gap-3">
+          <Link
+            to="/"
+            aria-label="YICDVP home"
+            onMouseEnter={() => handleLinkPrefetch("/")}
+            onFocus={() => handleLinkPrefetch("/")}
+            onClick={(e) => handleLinkClick(e, "/")}
+            className="inline-flex min-h-[44px] items-center gap-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--vihara-accent)]"
+          >
             <div className="flex items-center gap-2">
-              <img
-                src={clubLogo}
-                alt="Young Innovators Club logo"
-                draggable={false}
-                className="h-10 w-auto object-contain"
-              />
-              <img
-                src={schoolLogo}
-                alt="Dharmapala Vidyalaya logo"
-                draggable={false}
-                className="h-10 w-auto object-contain"
-              />
+              <picture className="contents">
+                <source type="image/avif" srcSet={clubLogoAvif} />
+                <source type="image/webp" srcSet={clubLogo} />
+                <img
+                  src={clubLogo}
+                  alt="Young Innovators Club logo"
+                  width={1024}
+                  height={1024}
+                  loading="lazy"
+                  decoding="async"
+                  draggable={false}
+                  className="h-10 w-auto object-contain"
+                />
+              </picture>
+              <picture className="contents">
+                <source type="image/avif" srcSet={schoolLogoAvif} />
+                <source type="image/webp" srcSet={schoolLogo} />
+                <img
+                  src={schoolLogo}
+                  alt="Dharmapala Vidyalaya logo"
+                  width={200}
+                  height={200}
+                  loading="lazy"
+                  decoding="async"
+                  draggable={false}
+                  className="h-10 w-auto object-contain"
+                />
+              </picture>
             </div>
             <div>
               <p className="font-display text-2xl font-black lowercase leading-none tracking-tighter">
@@ -820,12 +869,15 @@ const Footer = () => {
           <div className="font-vihara mt-6 grid grid-cols-1 gap-6 xs:grid-cols-2">
             <nav aria-label="Footer navigation">
               <p className="text-xs text-[var(--vihara-heading)]">Menu</p>
-              <ul className="mt-2 space-y-2">
+              <ul className="mt-1 space-y-0.5">
                 {MENU_LINKS.map((item) => (
                   <li key={item.to}>
                     <Link
                       to={item.to}
-                      className="text-[15px] font-medium text-[var(--vihara-strong)] transition-colors hover:text-[var(--vihara-accent)]"
+                      onMouseEnter={() => handleLinkPrefetch(item.to)}
+                      onFocus={() => handleLinkPrefetch(item.to)}
+                      onClick={(e) => handleLinkClick(e, item.to)}
+                      className="inline-flex min-h-[44px] items-center text-[15px] font-medium text-[var(--vihara-strong)] transition-colors hover:text-[var(--vihara-accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--vihara-accent)]"
                     >
                       {item.label}
                     </Link>
@@ -835,12 +887,15 @@ const Footer = () => {
             </nav>
             <nav aria-label="Footer explore links">
               <p className="text-xs text-[var(--vihara-heading)]">Explore</p>
-              <ul className="mt-2 space-y-2">
+              <ul className="mt-1 space-y-0.5">
                 {EXPLORE_LINKS.map((item) => (
                   <li key={item.to}>
                     <Link
                       to={item.to}
-                      className="text-[15px] font-medium text-[var(--vihara-strong)] transition-colors hover:text-[var(--vihara-accent)]"
+                      onMouseEnter={() => handleLinkPrefetch(item.to)}
+                      onFocus={() => handleLinkPrefetch(item.to)}
+                      onClick={(e) => handleLinkClick(e, item.to)}
+                      className="inline-flex min-h-[44px] items-center text-[15px] font-medium text-[var(--vihara-strong)] transition-colors hover:text-[var(--vihara-accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--vihara-accent)]"
                     >
                       {item.label}
                     </Link>
@@ -850,8 +905,8 @@ const Footer = () => {
             </nav>
           </div>
 
-          <div className="mt-6 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
+          <div className="mt-4 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2">
               {SOCIALS.map((social) => (
                 <a
                   key={social.label}
@@ -859,7 +914,7 @@ const Footer = () => {
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={social.label}
-                  className="text-[var(--vihara-ink-soft)] transition-colors hover:text-[var(--vihara-accent)]"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--vihara-ink-soft)] transition-colors hover:text-[var(--vihara-accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--vihara-accent)]"
                 >
                   <social.icon className="h-5 w-5" />
                 </a>
@@ -979,24 +1034,43 @@ const Footer = () => {
                   <Link
                     to="/"
                     aria-label="YICDVP home"
-                    className="group/logo flex items-center focus-visible:outline focus-visible:outline-[color:var(--vihara-accent)]"
+                    onMouseEnter={() => handleLinkPrefetch("/")}
+                    onFocus={() => handleLinkPrefetch("/")}
+                    onClick={(e) => handleLinkClick(e, "/")}
+                    className="group/logo flex min-h-[44px] items-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--vihara-accent)]"
                   >
                     <div
                       className="flex items-center"
                       style={{ gap: "0.55cqw", height: "clamp(32px, 3.2cqw, 46px)" }}
                     >
-                      <img
-                        src={clubLogo}
-                        alt="Young Innovators Club logo"
-                        draggable={false}
-                        className="h-full w-auto select-none object-contain transition-transform duration-500 group-hover/logo:scale-105"
-                      />
-                      <img
-                        src={schoolLogo}
-                        alt="Dharmapala Vidyalaya logo"
-                        draggable={false}
-                        className="h-full w-auto select-none object-contain transition-transform duration-500 group-hover/logo:scale-105"
-                      />
+                      <picture className="contents">
+                        <source type="image/avif" srcSet={clubLogoAvif} />
+                        <source type="image/webp" srcSet={clubLogo} />
+                        <img
+                          src={clubLogo}
+                          alt="Young Innovators Club logo"
+                          width={1024}
+                          height={1024}
+                          loading="lazy"
+                          decoding="async"
+                          draggable={false}
+                          className="h-full w-auto select-none object-contain transition-transform duration-500 group-hover/logo:scale-105"
+                        />
+                      </picture>
+                      <picture className="contents">
+                        <source type="image/avif" srcSet={schoolLogoAvif} />
+                        <source type="image/webp" srcSet={schoolLogo} />
+                        <img
+                          src={schoolLogo}
+                          alt="Dharmapala Vidyalaya logo"
+                          width={200}
+                          height={200}
+                          loading="lazy"
+                          decoding="async"
+                          draggable={false}
+                          className="h-full w-auto select-none object-contain transition-transform duration-500 group-hover/logo:scale-105"
+                        />
+                      </picture>
                     </div>
                     <span className="flex flex-col" style={{ marginLeft: "0.75cqw" }}>
                       <span
@@ -1048,7 +1122,7 @@ const Footer = () => {
                         target="_blank"
                         rel="noopener noreferrer"
                         aria-label={social.label}
-                        className="text-[var(--vihara-ink-soft)] transition-colors hover:text-[var(--vihara-accent)] focus-visible:text-[var(--vihara-accent)] focus-visible:outline focus-visible:outline-[color:var(--vihara-accent)]"
+                        className="text-[var(--vihara-ink-soft)] transition-colors hover:text-[var(--vihara-accent)] focus-visible:text-[var(--vihara-accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--vihara-accent)]"
                       >
                         <social.icon
                           style={{
@@ -1100,7 +1174,13 @@ const Footer = () => {
                   >
                     {MENU_LINKS.map((item) => (
                       <li key={item.to} className="leading-none">
-                        <Link to={item.to} className="vihara-link">
+                        <Link
+                          to={item.to}
+                          onMouseEnter={() => handleLinkPrefetch(item.to)}
+                          onFocus={() => handleLinkPrefetch(item.to)}
+                          onClick={(e) => handleLinkClick(e, item.to)}
+                          className="vihara-link focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--vihara-accent)]"
+                        >
                           {item.label}
                         </Link>
                       </li>
@@ -1121,7 +1201,13 @@ const Footer = () => {
                   <ul className="flex flex-col" style={{ gap: "clamp(6px, 0.7cqw, 10px)" }}>
                     {EXPLORE_LINKS.map((item) => (
                       <li key={item.to} className="leading-none">
-                        <Link to={item.to} className="vihara-link">
+                        <Link
+                          to={item.to}
+                          onMouseEnter={() => handleLinkPrefetch(item.to)}
+                          onFocus={() => handleLinkPrefetch(item.to)}
+                          onClick={(e) => handleLinkClick(e, item.to)}
+                          className="vihara-link focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--vihara-accent)]"
+                        >
                           {item.label}
                         </Link>
                       </li>
@@ -1255,12 +1341,12 @@ const Footer = () => {
                     placeholder="you@example.com"
                     aria-label="Email address"
                     autoComplete="email"
-                    className="min-w-0 flex-1 select-text rounded-full border border-[var(--vihara-input-border)] bg-[var(--vihara-input-bg)] px-4 py-2 text-sm text-[var(--vihara-ink)] outline-none transition-colors placeholder:text-[var(--vihara-muted)] focus:border-[var(--vihara-accent)]"
+                    className="min-h-[44px] min-w-0 flex-1 select-text rounded-full border border-[var(--vihara-input-border)] bg-[var(--vihara-input-bg)] px-4 py-2 text-sm text-[var(--vihara-ink)] outline-none transition-colors placeholder:text-[var(--vihara-muted)] focus:border-[var(--vihara-accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--vihara-accent)]"
                   />
                   <button
                     type="submit"
                     disabled={nlPhase === "sending" || (!nlToken && !nlTokenError)}
-                    className="shrink-0 rounded-full bg-[var(--vihara-ink)] px-5 py-2 text-xs font-bold tracking-wide text-[var(--vihara-bg)] transition-all hover:-translate-y-px hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-55"
+                    className="min-h-[44px] shrink-0 rounded-full bg-[var(--vihara-ink)] px-5 py-2 text-xs font-bold tracking-wide text-[var(--vihara-bg)] transition-all hover:-translate-y-px hover:opacity-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--vihara-accent)] disabled:cursor-not-allowed disabled:opacity-55"
                   >
                     {nlPhase === "sending" ? "Sending" : "Subscribe"}
                   </button>
