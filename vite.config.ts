@@ -311,6 +311,9 @@ export default defineConfig(({ mode }) => ({
           // Maps (optional location map)
           if (id.includes('/node_modules/maplibre-gl/')) return 'vendor-maps';
 
+          // Three.js (lazy Vihara v3 WebGL2 footer engines)
+          if (inPkg('three')) return 'vendor-three';
+
           // Let Rollup chunk the rest automatically to avoid circular chunks.
           return undefined;
         },
